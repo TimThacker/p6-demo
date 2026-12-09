@@ -9,7 +9,7 @@ An interactive, browser-only demo of the N-1-1 bounding-set method on the public
 The **DC / AC** switch in the top bar picks the model.
 
 - **DC:** the bounding set over pairs of branches and generators (103 of 26,491 pairs), with no redispatch, and every branch first outage under corrective redispatch. A lost unit's output is picked up by the remaining units pro rata to base output. Flows are computed in the browser from the exported base flows, LODF and PTDF matrices.
-- **AC:** the certified AC screening, with four variants: fixed generator voltages (with the corrective-redispatch study), generator reactive limits, breaker-to-breaker sections, and a synthetic node-breaker layout. The AC states were solved ahead of time and are replayed as exported; the page runs no power flow. Each export replays every bounding pair's certified criteria and stops if any differs.
+- **AC:** the certified AC screening, with four variants: fixed generator voltages (with the corrective-redispatch study: every first outage's verdict, and the 131 P6 pairs that need action, each played through the redispatch after the first outage and the second outage at that redispatch, or shown as not secured when no redispatch covers every second outage), generator reactive limits, breaker-to-breaker sections, and a synthetic node-breaker layout. The AC states were solved ahead of time and are replayed as exported; the page runs no power flow. Each export replays every bounding pair's certified criteria and stops if any differs.
 
 The two P6 assumptions (no redispatch, corrective redispatch) are separate result sets and are never shown together.
 

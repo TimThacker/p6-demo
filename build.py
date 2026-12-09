@@ -5,13 +5,17 @@
 Copies, without changing the sources:
 - gridview's renderer (gridview.js, colors.js, gridview.css) into docs/gridview/;
 - the DC viewer maintained in p6-linear-demo (docs/ctg.js: branch and generator pairs, pro-rata pickup);
-- contingency-suite's AC viewer (gui/static/ctg_ac.js) and helper modules (ctg_assume.js, ctg_sso.js),
-  with the renderer import made relative so the site works under a GitHub Pages sub-path;
+- contingency-suite's helper modules (ctg_assume.js, ctg_sso.js), with the renderer import made relative so
+  the site works under a GitHub Pages sub-path;
 - the exported case118 data from contingency-suite gui/static/data/ctg/: the DC export with the Part A
   mixed bounding set (case118_mixed.json -> case118.json) and the AC exports (case118_ac*.json), with
-  the SSO screen's fields removed (that screen is separate work).
+  the SSO screen's fields removed (that screen is separate work). The fixed-PV AC export gets the P6 pairs
+  under corrective redispatch (case118_ac_corrective_pairs.json, from the suite's
+  scripts/export_ctg_ac_corrective_pairs.py) merged in as ``p6_corr``, with their states.
 
-docs/index.html is maintained here by hand. docs/BUILD.txt records the source commits.
+docs/index.html and docs/ctg_ac.js are maintained here by hand. ctg_ac.js started as the suite's
+gui/static/ctg_ac.js (footer line removed, renderer import relative) and adds the P6 pairs under corrective
+redispatch; the build checks it and never overwrites it. docs/BUILD.txt records the source commits.
 """
 
 from __future__ import annotations
@@ -68,13 +72,13 @@ def main() -> None:
 
     for name in ("gridview.js", "colors.js", "gridview.css"):
         shutil.copy2(GRIDVIEW / name, OUT / "gridview" / name)
-    for name in ("ctg_ac.js", "ctg_assume.js", "ctg_sso.js"):
+    for name in ("ctg_assume.js", "ctg_sso.js"):
         text = relative_import((VIEWER / name).read_text(encoding="utf-8"), name)
-        if name == "ctg_ac.js":  # the page's own footer names the papers
-            foot = '$("foot").textContent = "Contingency suite. Public test systems only; AC model (polar).";\n'
-            assert text.count(foot) == 1, "AC footer line changed upstream"
-            text = text.replace(foot, "")
         (OUT / name).write_text(text, encoding="utf-8", newline="\n")
+    ac = (OUT / "ctg_ac.js").read_text(encoding="utf-8")  # maintained here; check it, never overwrite it
+    relative_import(ac, "ctg_ac.js")
+    if "p6_corr" not in ac:
+        raise RuntimeError("docs/ctg_ac.js is not the p6-demo copy (no p6_corr family)")
     dc = relative_import((LINEAR / "docs" / "ctg.js").read_text(encoding="utf-8"), "ctg.js")
     (OUT / "ctg.js").write_text(dc, encoding="utf-8", newline="\n")
 
@@ -92,6 +96,13 @@ def main() -> None:
     sizes = {}
     for tag in AC_TAGS:
         a = strip_sso(json.loads((DATA / f"{CASE}_{tag}.json").read_text(encoding="utf-8")))
+        if tag == "ac":  # the P6 pairs under corrective redispatch
+            cp = json.loads((DATA / f"{CASE}_ac_corrective_pairs.json").read_text(encoding="utf-8"))
+            if cp["lam"] != a["lam"]:
+                raise RuntimeError("corrective pairs and the AC export are at different loadings")
+            a["p6_corr"] = cp["p6_corr"]
+            a["states"].update({k: v for k, v in cp["states"].items() if k not in a["states"]})
+            a["summary"]["p6_corr"] = cp["summary"]
         dst = OUT / "data" / "ctg" / f"{CASE}_{tag}.json"
         dst.write_text(json.dumps(a, separators=(",", ":")), encoding="utf-8")
         sizes[tag] = dst.stat().st_size // 1024
@@ -101,8 +112,10 @@ def main() -> None:
         f"gridview          {commit(DEV / 'gridview')}\n"
         f"contingency-suite {commit(SUITE)}\n"
         f"p6-linear-demo    {commit(LINEAR)} (docs/ctg.js, the DC viewer)\n"
-        f"data              contingency-suite gui/static/data/ctg/{CASE}_mixed.json and {CASE}_ac*.json, "
-        f"SSO fields removed\n",
+        f"data              contingency-suite gui/static/data/ctg/{CASE}_mixed.json, {CASE}_ac*.json and "
+        f"{CASE}_ac_corrective_pairs.json (merged into {CASE}_ac.json), SSO fields removed\n"
+        f"ctg_ac.js         maintained in p6-demo (from the suite's gui/static/ctg_ac.js; adds the P6 pairs "
+        f"under corrective redispatch)\n",
         encoding="utf-8", newline="\n")
     print(f"built {OUT}; AC data kB: {sizes}")
 

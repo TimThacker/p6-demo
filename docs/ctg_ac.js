@@ -1,6 +1,8 @@
 // Contingency viewer, AC model: replays the AC-exact N-1-1 (P6) bounding pairs, the pairs without an
-// AC solution, the corrective redispatch after each first contingency and AC N-1 from solved AC states (the
-// page does not run Newton). Data: data/ctg/<case>_<tag>.json, written by scripts/export_ctg_ac_viz.py.
+// AC solution, the corrective redispatch after each first contingency, the P6 pairs under that redispatch and
+// AC N-1 from solved AC states (the page does not run Newton). Data: data/ctg/<case>_<tag>.json, written by
+// contingency-suite scripts/export_ctg_ac_viz.py, with the pairs of export_ctg_ac_corrective_pairs.py merged in
+// by p6-demo/build.py. This copy is maintained in p6-demo (the P6 pairs under corrective redispatch).
 import { GridView, PALETTE, mountScopeControl, mountSchemeControl, mountLegend } from "./gridview/gridview.js";
 import { ssoCheck, ssoLede, ssoMetrics, ssoPanel, ssoPill, ssoScreenMetrics } from "./ctg_sso.js";
 import { initialAssumption, mountAssumption } from "./ctg_assume.js";
@@ -13,6 +15,7 @@ const TAG = VARIANTS[Q.get("variant")] ? Q.get("variant") : "ac";
 // event families per P6 assumption (see ctg.js)
 const FAMILIES = {
   p6: { label: "AC bounding", assume: ["none"], hint: "Pairs of outages that set the worst AC value of some bus voltage or line flow over its limit, with no adjustment between the outages. Each is replayed from its solved AC states." },
+  p6_corr: { label: "P6 pairs", assume: ["corrective"], hint: "The P6 pairs that need action: every pair that violates a limit with no adjustment, and the witness pair of every insecure first outage. Each plays the first outage, the second with no action, then, when the first outage is proven secure, the proven redispatch after it and the same second outage again at that redispatch. The redispatch is chosen after the first outage and before the second is known, so it must cover every second outage." },
   p6_first: { label: "P6 first outages", assume: ["corrective"], hint: "Every first outage of a P6 event: is there a redispatch within the ramp limit that keeps the post-outage state and every second outage inside all limits? Proven secure (with a guaranteed bracket on the least redispatch), proven insecure (with a witness second outage), or undecided." },
   no_solution: { label: "No AC solution", assume: ["none"], hint: "Pairs where Newton from the base point does not converge and the screening test proves no solution: typically voltage collapse. Not excluded; these need study." },
   p1: { label: "P1 (AC)", assume: ["none", "corrective"], hint: "Single outages, solved in AC. The ratings and voltage bands are calibrated from the branch outages, so those are within limits at this loading." },
@@ -30,6 +33,7 @@ const branchesOf = (o) => (D.elements ? D.elements[o] : [o]);
 const outOf = (els) => [...new Set(els.flatMap(branchesOf))];
 function stateOf(els, ctl = false) { // the state with the elements ``els`` out (at the first's control if ctl)
   if (!els.length) return D.states.base;
+  if (ctl === "pair") return D.states[`${Math.min(...els)},${Math.max(...els)}|u${els[0]}`];
   if (ctl) return D.states[`${els.join(",")}|u`];
   if (els.length === 1) return D.states[`${els[0]}`];
   return D.states[`${Math.min(...els)},${Math.max(...els)}`];
@@ -44,7 +48,8 @@ function worstBus(st) {
   return b;
 }
 // the SSO screen's record of an event (a first contingency's is its N-1 event's)
-const ssoOf = (e) => (!e || e.whatIf ? null : fam === "p6_first" ? D.p1.find((x) => x.k === e.k)?.sso_detail : e.sso_detail);
+const firstOf = (k) => D.p6_first?.find((f) => f.k === k);
+const ssoOf = (e) => (!e || e.whatIf || fam === "p6_corr" ? null : fam === "p6_first" ? D.p1.find((x) => x.k === e.k)?.sso_detail : e.sso_detail);
 function compName(id) { // a planted series-compensated line "from-to-ckt" (external numbers)
   const [a, b, c] = id.split("-"), k = D.branches.findIndex((x) => busNo(x.f) === +a && busNo(x.t) === +b && x.ckt === c);
   return k >= 0 ? brName(k) : id;
@@ -90,6 +95,7 @@ function statusPill(e) {
 function statusPill0(e) {
   if (fam === "no_solution") return `<span class="pill insecure">no AC solution</span>`;
   if (fam === "p6_first") return firstPill(e);
+  if (fam === "p6_corr") return CORR_PILL[e.outcome] + (e.witness.includes(e.j) ? ` <span class="pill" title="the second outage of the insecurity proof">witness</span>` : "");
   if (fam === "p6") {
     const nv = e.criteria.filter((c) => c.kind === "voltage").length, nf = e.criteria.length - nv;
     return [nv ? `<span class="pill shed">${nv} V</span>` : "", nf ? `<span class="pill insecure">${nf} MVA</span>` : "",
@@ -97,6 +103,8 @@ function statusPill0(e) {
   }
   return e.converged ? "" : `<span class="pill insecure">no AC solution</span>`;
 }
+const CORR_PILL = { corrected: `<span class="pill secure">corrected</span>`, no_action: `<span class="pill secure">no action</span>`,
+  not_secured: `<span class="pill insecure">not secured</span>`, undecided: `<span class="pill shed">undecided</span>` };
 function worstSub(st, out) {
   const k = argmaxLoading(st, out), b = worstBus(st), x = excess(st, b);
   return `Most loaded: ${brName(k)} at ${pct(st.s[k] / rate[k])} · bus ${busNo(b)} at ${st.vm[b].toFixed(3)} pu, ${x > 0 ? `${x.toFixed(3)} pu outside` : `${(-x).toFixed(3)} pu inside`} its band`;
@@ -133,6 +141,15 @@ function buildSteps(e) {
     } else if (e.status === "insecure" && e.witness.length) {
       const j = e.witness[0], st = stateOf([k, j]);
       if (st) step("Witness", `${elName(j)} out too (the witness)`, [k, j], { sub: `No redispatch within the ramp limit keeps this second outage inside every limit (Theorems D2–D3) · ${worstSub(st, outOf([k, j]))}` });
+    }
+  } else if (fam === "p6_corr") {
+    const { k, j } = e, f = firstOf(k);
+    step("Outage 1", `${elName(k)} out`, [k]);
+    if (stateOf([k, j])) step("No action", `${elName(j)} out, no adjustment`, [k, j]);
+    else step("No action", `${elName(j)} out, no adjustment: no AC solution`, [k, j], { st: stateOf([k]), mark: [], noSolution: true, sub: "Newton from the base point does not converge: no AC operating point after both outages without action. Shown: the state before the second outage." });
+    if (e.outcome === "corrected" && stateOf([k], true) && stateOf([k, j], "pair")) {
+      step("Redispatch", `After ${elName(k)}: redispatch ${f.bracket.upper_mw.toFixed(1)} MW`, [k], { ctl: true, u: redispatchVec(f), sub: `A control proven to keep every second outage inside every limit (Theorem D1); least redispatch in ${bracketText(f.bracket)}` });
+      step("Outage 2", `${elName(j)} out, at the redispatch`, [k, j], { ctl: "pair", u: redispatchVec(f) });
     }
   } else if (fam === "no_solution") {
     const { k, j } = e;
@@ -214,10 +231,17 @@ const FIRST_VERDICT = {
   insecure: (f) => ({ title: "Insecure: no redispatch secures it", sub: `No control within the ramp limit keeps every second outage inside its limits (Theorems D2–D3)${f.witness.length ? `; witness: ${f.witness.map(elName).join(", ")}` : ""}.`, ok: false }),
   undecided: () => ({ title: "Undecided", sub: "Neither proved secure nor insecure within the time budget; likely insecure.", ok: false }),
 };
+const CORR_VERDICT = {
+  corrected: (e) => ({ title: "Corrected by redispatch", sub: `After ${elName(e.k)}, the proven redispatch (least redispatch in ${bracketText(e.bracket)}) keeps this second outage, and every other one, inside every limit (Theorem D1).`, ok: true }),
+  no_action: (e) => ({ title: "Secure with no action", sub: `${elName(e.k)} is proven secure for every second outage without redispatch (Theorem D1).`, ok: true }),
+  not_secured: (e) => ({ title: "Not secured by redispatch", sub: `No single redispatch within the ramp limit, chosen after ${elName(e.k)} and before the second outage is known, keeps every second outage inside its limits (Theorems D2–D3)${e.witness.includes(e.j) ? "; this pair is the proof's witness" : e.witness.length ? `; witness: ${elName(e.k)} → ${e.witness.map(elName).join(", ")}` : ""}. Needs another measure (operating guide, load shed, a planned fix).`, ok: false }),
+  undecided: (e) => ({ title: "Undecided", sub: `Neither proof closed for ${elName(e.k)} within the time budget; likely not secured.`, ok: false }),
+};
 function verdict() {
   const e = ev, last = steps.filter((x) => !x.verdict).at(-1);
   if (fam === "no_solution" && !e.whatIf) return { title: "No AC solution", sub: `After ${elName(e.k)}, the outage of ${elName(e.j)} leaves no AC operating point the method can find. Study it (P-V/Q-V margins, reactive support).`, ok: false };
   if (fam === "p6_first" && !e.whatIf) return FIRST_VERDICT[e.status](e);
+  if (fam === "p6_corr" && !e.whatIf) return CORR_VERDICT[e.outcome](e);
   if (fam === "p6" && !e.whatIf) {
     const nv = e.criteria.filter((c) => c.kind === "voltage").length, nf = e.criteria.length - nv;
     const parts = [nv ? `${nv} voltage` : "", nf ? `${nf} thermal` : ""].filter(Boolean).join(" and ");
@@ -255,7 +279,7 @@ function renderResult() {
   const metric = (label, val, small = "") => `<div class="metric"><span>${label}</span><b>${val}${small ? `<small>${small}</small>` : ""}</b></div>`;
   const ms = real.map((s) => metric(s.chip, pct(maxLoading(s.st, s.out)), "max"));
   ms.push(...real.map((s) => { const b = worstBus(s.st); return metric(`${s.chip}, worst |V|`, s.st.vm[b].toFixed(3), `pu · bus ${busNo(b)}`); }));
-  const f = fam === "p6_first" ? e : null;
+  const f = fam === "p6_first" ? e : fam === "p6_corr" ? firstOf(e.k) : null;
   if (f && !e.whatIf && f.bracket) { ms.push(metric("Least redispatch", bracketText(f.bracket))); ms.push(metric("Bracket gap", pct(f.bracket.gap))); }
   if (f && !e.whatIf && f.qlim_lower_mw != null) ms.push(metric("With reactive limits, at least", f.qlim_lower_mw.toFixed(1), "MW"));
   if (fam === "p6" && !e.whatIf) ms.push(metric("Tied worst pairs", Math.max(...e.criteria.map((c) => c.tied_pairs))));
@@ -284,6 +308,12 @@ function renderResult() {
     scr.push(metric("Proven insecure", st.insecure ?? 0));
     scr.push(metric("Undecided", st.undecided ?? 0));
     scr.push(metric("Median bracket gap", pct(cr.median_gap)));
+    const pc = S.p6_corr;
+    if (pc) {
+      scr.push(metric("P6 pairs needing action", pc.pairs));
+      scr.push(metric("Pairs corrected by redispatch", pc.outcomes.corrected ?? 0));
+      scr.push(metric("Pairs not secured", pc.outcomes.not_secured ?? 0));
+    }
   }
   $("screenLabel").textContent = assume === "none" ? "THE SCREEN THAT FOUND IT · NO REDISPATCH" : "THE STUDY THAT DECIDED IT · CORRECTIVE REDISPATCH";
   scr.push(...ssoScreenMetrics(S.sso, metric));
@@ -342,7 +372,7 @@ function renderTable() {
     const idx = pq.slice().sort((a, b) => excess(st, b) - excess(st, a)).slice(0, 25);
     el.innerHTML = `<table>${head(["Bus", "|V| (pu)", "Base |V|", "Band low", "Band high", "Margin (pu)"])}${idx.map((i) => row([busNo(i), st.vm[i].toFixed(4), D.states.base.vm[i].toFixed(4), vlo[i].toFixed(3), vhi[i].toFixed(3), (-excess(st, i)).toFixed(4)])).join("")}</table>`;
   } else if (tab === "moves") {
-    const f = fam === "p6_first" ? ev : null;
+    const f = fam === "p6_first" ? ev : fam === "p6_corr" ? firstOf(ev.k) : null;
     const ent = Object.entries(f?.redispatch ?? {}).sort((a, b) => b[1] - a[1]);
     el.innerHTML = ent.length ? `<table>${head(["Bus", "Move (MW)"])}${ent.map(([b, v]) => row([busNo(+b), v.toFixed(2)])).join("")}</table>`
       : `<div class="empty">${f ? (f.status === "secure_redispatch" ? "No control stored for this first outage." : "No redispatch in this verdict.") : "No adjustment in this event."}</div>`;
@@ -353,7 +383,8 @@ function renderTable() {
     el.innerHTML = `<pre>${JSON.stringify(c, null, 1).replace(/[<>&]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[ch])}</pre>`;
   } else {
     const col = { p6: ["Worst criterion", (e) => critName(e.criteria[0])], p1: ["Max loading", (e) => pct(e.max_loading)],
-      p6_first: ["Least redispatch", (e) => bracketText(e.bracket)], no_solution: ["", () => ""] }[fam];
+      p6_first: ["Least redispatch", (e) => bracketText(e.bracket)], no_solution: ["", () => ""],
+      p6_corr: ["Least redispatch after the first outage", (e) => bracketText(e.bracket)] }[fam];
     el.innerHTML = `<table>${head(["Event", "Status", col[0]])}${D[fam].map((e) => row([evName(e), statusPill(e) || e.status, col[1](e)])).join("")}</table>`;
   }
 }
@@ -363,6 +394,7 @@ function worstOf(e) {
   if (fam === "p6") return Math.max(...e.criteria.map(critSeverity));
   if (fam === "p1") return e.max_loading ?? Infinity;
   if (fam === "p6_first") return RANKS[e.status] * 1e4 + (e.bracket?.upper_mw ?? 0);
+  if (fam === "p6_corr") return RANKS[e.first_status] * 1e4 + (e.before?.max_loading ?? (stateOf([e.k, e.j]) ? maxLoading(stateOf([e.k, e.j]), outOf([e.k, e.j])) : 0));
   return Infinity;
 }
 const RANKS = { insecure: 3, undecided: 2, secure_redispatch: 1, secure_no_action: 0 };
@@ -371,12 +403,13 @@ function renderList() {
   let list = D[fam].filter((e) => !q || evName(e).split(/[^0-9]+/).includes(q) || evName(e).includes(q));
   list = list.slice().sort($("sort").value === "load" ? (a, b) => worstOf(b) - worstOf(a) : (a, b) => evName(a).localeCompare(evName(b), undefined, { numeric: true }));
   $("evlist").innerHTML = list.map((e) => {
-    const val = fam === "p6" ? critShort(e.criteria[0]) : fam === "p1" ? pct(e.max_loading) : fam === "p6_first" ? (e.bracket ? bracketText(e.bracket) : "") : "";
+    const val = fam === "p6" ? critShort(e.criteria[0]) : fam === "p1" ? pct(e.max_loading) : fam === "p6_first" ? (e.bracket ? bracketText(e.bracket) : "") : fam === "p6_corr" ? (e.after ? pct(e.after.max_loading) : stateOf([e.k, e.j]) ? pct(maxLoading(stateOf([e.k, e.j]), outOf([e.k, e.j]))) : "") : "";
     return `<button data-id="${e.id}" class="${ev?.id === e.id ? "on" : ""}"><span>${evName(e)}</span><span>${statusPill(e)}</span><span class="ld ${fam === "p6" || fam === "no_solution" ? "over" : ""}">${val}</span></button>`;
   }).join("");
   [...$("evlist").children].forEach((b) => (b.onclick = () => select(D[fam].find((e) => e.id === b.dataset.id))));
   const note = { p6: "Shown: the most severe certified criterion, without adjustment (MVA loading, or |V|).", p1: "Loading is the worst MVA loading after the outage.",
-    p6_first: "Shown: the guaranteed bracket on the least redispatch (MW, sum of |moves|).", no_solution: "" }[fam];
+    p6_first: "Shown: the guaranteed bracket on the least redispatch (MW, sum of |moves|).", no_solution: "",
+    p6_corr: "Shown: max MVA loading after both outages, at the proven redispatch when there is one, otherwise with no action." }[fam];
   $("listNote").textContent = `${list.length} of ${D[fam].length} events. ${note}`;
 }
 function families() { return Object.keys(FAMILIES).filter((k) => D[k]?.length && FAMILIES[k].assume.includes(assume)); }
@@ -392,7 +425,7 @@ function renderFamily() {
   $("familyHint").textContent = FAMILIES[fam].hint;
   $("kicker").textContent = `${FAMILIES[fam].label.toUpperCase()} · ${assume === "none" ? "NO REDISPATCH" : "CORRECTIVE REDISPATCH"} · AC · ${D.variant.toUpperCase()}`;
 }
-const defaultEvent = () => D[fam].slice().sort((a, b) => worstOf(b) - worstOf(a))[0];
+const defaultEvent = () => (fam === "p6_corr" ? D[fam].filter((e) => e.outcome === "corrected") : D[fam]).slice().sort((a, b) => (fam === "p6_corr" ? worstOf(b) % 1e4 - worstOf(a) % 1e4 : worstOf(b) - worstOf(a)))[0];
 function select(e, autoplay = true) {
   ev = e;
   steps = buildSteps(e);
@@ -519,7 +552,7 @@ $("sBuses").textContent = nb; $("sCircuits").textContent = nl;
 function lede() {
 const p6 = D.summary.p6, bf = D.summary.brute_force, cr = D.summary.corrective;
 if (assume === "corrective") {
-  $("lede").textContent = `With corrective redispatch after the first outage (AC, ${D.variant}): of ${cr.first_contingencies} first outages of ${D.title}, ${(cr.statuses.secure_no_action ?? 0) + (cr.statuses.secure_redispatch ?? 0)} are proven secure, ${cr.statuses.insecure ?? 0} proven insecure and ${cr.statuses.undecided ?? 0} undecided.` + ssoLede(D.summary.sso);
+  $("lede").textContent = `With corrective redispatch after the first outage (AC, ${D.variant}): of ${cr.first_contingencies} first outages of ${D.title}, ${(cr.statuses.secure_no_action ?? 0) + (cr.statuses.secure_redispatch ?? 0)} are proven secure, ${cr.statuses.insecure ?? 0} proven insecure and ${cr.statuses.undecided ?? 0} undecided.${D.summary.p6_corr ? ((pc) => ` Of the ${pc.pairs} P6 pairs that need action, ${pc.outcomes.corrected ?? 0} are corrected by a proven redispatch, ${pc.outcomes.not_secured ?? 0} are not (their first outage is proven insecure) and ${pc.outcomes.undecided ?? 0} are undecided.`)(D.summary.p6_corr) : ""}` + ssoLede(D.summary.sso);
   return;
 }
 $("lede").textContent = `With no redispatch between the outages, AC screening of ${D.title} (${D.variant}) found ${p6.bounding_set} pairs, out of ${p6.pairs.toLocaleString()}, that set the worst value of every violated ${D.qlim ? "voltage" : "voltage and thermal"} criterion; ${p6.proved_by_direct_test.toLocaleString()} pairs were excluded without a power flow.${bf ? ` Screening plus the remaining solves took ${bf.cpu_screen.toFixed(0)} s of CPU against ${bf.cpu_brute.toFixed(0)} s for Newton on every pair (${bf.speedup}×), with ${bf.unsafe_exclusions} unsafe exclusions.` : ""}${D.summary.breakers ? ((b) => ` Node-breaker events: ${b.p1_valid} P1 zones (${b.layout.multi_branch_elements} take out several branches); ${(b.pair_kinds["extra branch"] ?? 0) + (b.pair_kinds.split ?? 0) + (b.pair_kinds["isolated injection"] ?? 0)} pairs are not the outage of their two zones (${b.pair_kinds.split ?? 0} split a bus, ${b.pair_kinds["isolated injection"] ?? 0} isolate an injection, ${b.pair_kinds["extra branch"] ?? 0} lose an extra branch) and are always solved, never excluded.`)(D.summary.breakers) : ""}`;
