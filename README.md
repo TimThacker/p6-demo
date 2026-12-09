@@ -1,25 +1,21 @@
-# N-1-1 contingency screening: live demo (DC and AC)
+# Certified AC N-1-1 contingency screening: live demo
 
-An interactive, browser-only demo of the N-1-1 bounding-set method on the public IEEE 118-bus test system, covering:
+An interactive, browser-only demo of *Certified AC N-1-1 Contingency Screening Using Guaranteed Bounds on the Error of the Linear Prediction* on the public IEEE 118-bus test system (fixed generator voltages, branch outages).
 
-- *Minimum Bounding Sets for N-1-1 Branch Contingencies Under Thermal and Voltage Limits in Linear Network Models*
-- *N-1-1 Bounding Sets Beyond Branches in Linear Network Models: Injection Elements, Adjustment, and Corrective Redispatch*
-- *Certified AC N-1-1 Contingency Screening Using Guaranteed Bounds on the Error of the Linear Prediction*
+Two P6 assumptions, two separate result sets:
 
-The **DC / AC** switch in the top bar picks the model.
+- **No redispatch:** the outages back to back. 13,238 of 15,502 pairs are proven within limits without a power flow; the rest are solved. The list holds the 88 pairs that set the worst case of each limit that is exceeded.
+- **Corrective redispatch:** generators may move after the first outage, within a ramp limit. The list holds the 131 pairs that need action. Each plays the first outage, the second with no action and, when the first outage is proven secure, the proven redispatch and the second outage again at that redispatch: 15 corrected, 102 not secured, 14 undecided.
 
-- **DC:** the bounding set over pairs of branches and generators (103 of 26,491 pairs), with no redispatch, and every branch first outage under corrective redispatch. A lost unit's output is picked up by the remaining units pro rata to base output. Flows are computed in the browser from the exported base flows, LODF and PTDF matrices.
-- **AC:** the certified AC screening, with four variants: fixed generator voltages (with the corrective-redispatch study: every first outage's verdict, and the 131 P6 pairs that need action, each played through the redispatch after the first outage and the second outage at that redispatch, or shown as not secured when no redispatch covers every second outage), generator reactive limits, breaker-to-breaker sections, and a synthetic node-breaker layout. The AC states were solved ahead of time and are replayed as exported; the page runs no power flow. Each export replays every bounding pair's certified criteria and stops if any differs.
+The AC states were solved ahead of time and are replayed as exported; the page runs no power flow. The export replays every worst pair's certified criteria, and checks every state at a proven redispatch inside every limit, and stops if either fails.
 
-The two P6 assumptions (no redispatch, corrective redispatch) are separate result sets and are never shown together.
-
-A smaller demo of the linear extension alone is in [p6-linear-demo](https://github.com/TimThacker/p6-linear-demo).
+The linear-model demo (branch and generator pairs) is in [p6-linear-demo](https://github.com/TimThacker/p6-linear-demo).
 
 ## Layout
 
 - `docs/`: the site GitHub Pages serves (`main`, `/docs`).
-- `docs/index.html`: the page, maintained here.
-- `build.py`: copies the renderer, the DC viewer (from p6-linear-demo), the AC viewer and helpers (from contingency-suite) and the exported case data into `docs/`. `docs/BUILD.txt` records the source commits.
+- `docs/index.html` and `docs/ctg_ac.js`: the page and its viewer, maintained here.
+- `build.py`: copies the renderer, the helper modules and the exported AC data (from contingency-suite) into `docs/`. `docs/BUILD.txt` records the source commits.
 
 Rebuild after any source changes, and preview locally:
 

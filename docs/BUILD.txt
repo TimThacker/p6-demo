@@ -1,5 +1,4 @@
 gridview          28dee52
 contingency-suite f9141c9
-p6-linear-demo    917eb30 (docs/ctg.js, the DC viewer)
-data              contingency-suite gui/static/data/ctg/case118_mixed.json, case118_ac*.json and case118_ac_corrective_pairs.json (merged into case118_ac.json), SSO fields removed
-ctg_ac.js         maintained in p6-demo (from the suite's gui/static/ctg_ac.js; adds the P6 pairs under corrective redispatch)
+data              contingency-suite gui/static/data/ctg/case118_ac.json and case118_ac_corrective_pairs.json (merged), SSO fields removed
+ctg_ac.js         maintained in p6-demo (from the suite's gui/static/ctg_ac.js, cut down to the AC demo)

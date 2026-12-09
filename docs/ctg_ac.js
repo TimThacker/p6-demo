@@ -11,14 +11,11 @@ const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
 const CASE = Q.get("case") || "case118";
 const VARIANTS = { ac: "Fixed PV", ac_qlim: "Reactive limits", ac_sections_tapped: "Sections", ac_sections_breakers: "Node-breaker" };
-const TAG = VARIANTS[Q.get("variant")] ? Q.get("variant") : "ac";
+const TAG = "ac"; // the AC-only demo shows the fixed-PV study (the one with both P6 assumptions)
 // event families per P6 assumption (see ctg.js)
 const FAMILIES = {
-  p6: { label: "AC bounding", assume: ["none"], hint: "Pairs of outages that set the worst AC value of some bus voltage or line flow over its limit, with no adjustment between the outages. Each is replayed from its solved AC states." },
-  p6_corr: { label: "P6 pairs", assume: ["corrective"], hint: "The P6 pairs that need action: every pair that violates a limit with no adjustment, and the witness pair of every insecure first outage. Each plays the first outage, the second with no action, then, when the first outage is proven secure, the proven redispatch after it and the same second outage again at that redispatch. The redispatch is chosen after the first outage and before the second is known, so it must cover every second outage." },
-  p6_first: { label: "P6 first outages", assume: ["corrective"], hint: "Every first outage of a P6 event: is there a redispatch within the ramp limit that keeps the post-outage state and every second outage inside all limits? Proven secure (with a guaranteed bracket on the least redispatch), proven insecure (with a witness second outage), or undecided." },
-  no_solution: { label: "No AC solution", assume: ["none"], hint: "Pairs where Newton from the base point does not converge and the screening test proves no solution: typically voltage collapse. Not excluded; these need study." },
-  p1: { label: "P1 (AC)", assume: ["none", "corrective"], hint: "Single outages, solved in AC. The ratings and voltage bands are calibrated from the branch outages, so those are within limits at this loading." },
+  p6: { label: "Worst pairs", assume: ["none"], hint: "The pairs that set the worst AC value of each bus voltage or line flow that goes over its limit, with no adjustment between the outages. Every other pair is excluded by proof or solved." },
+  p6_corr: { label: "P6 pairs", assume: ["corrective"], hint: "The pairs that need action. Each plays the first outage, the second with no action and, when the first outage is proven secure, the proven redispatch after it and the second outage again at that redispatch." },
 };
 const pct = (x) => (x === null || !isFinite(x) ? "–" : `${(100 * x).toFixed(0)} %`);
 const pu = (x, d = 3) => (x == null ? "–" : `${x.toFixed(d)} pu`);
@@ -416,6 +413,8 @@ function families() { return Object.keys(FAMILIES).filter((k) => D[k]?.length &&
 function renderFamily() {
   if (!families().includes(fam)) fam = families()[0];
   mountAssumption(D, assume, (a) => { assume = a; whatIf = []; renderFamily(); select(defaultEvent()); });
+  $("assumeHint").textContent = assume === "none" ? "The two outages back to back, with nothing adjusted in between."
+    : "Generators may move after the first outage, within a ramp limit. The redispatch is chosen before the second outage is known, so it must cover every second outage.";
   const moves = [...$("tabs").children].find((b) => b.dataset.t === "moves");
   moves.style.display = assume === "none" ? "none" : "";
   if (assume === "none" && tab === "moves") $("tabs").children[0].click();
@@ -423,7 +422,7 @@ function renderFamily() {
   $("family").innerHTML = families().map((k) => `<button data-f="${k}" class="${k === fam ? "on" : ""}">${FAMILIES[k].label} (${D[k].length})</button>`).join("");
   [...$("family").children].forEach((b) => (b.onclick = () => { fam = b.dataset.f; whatIf = []; renderFamily(); select(defaultEvent()); }));
   $("familyHint").textContent = FAMILIES[fam].hint;
-  $("kicker").textContent = `${FAMILIES[fam].label.toUpperCase()} · ${assume === "none" ? "NO REDISPATCH" : "CORRECTIVE REDISPATCH"} · AC · ${D.variant.toUpperCase()}`;
+  $("kicker").textContent = `${FAMILIES[fam].label.toUpperCase()} · ${assume === "none" ? "NO REDISPATCH" : "CORRECTIVE REDISPATCH"} · AC`;
 }
 const defaultEvent = () => (fam === "p6_corr" ? D[fam].filter((e) => e.outcome === "corrected") : D[fam]).slice().sort((a, b) => (fam === "p6_corr" ? worstOf(b) % 1e4 - worstOf(a) % 1e4 : worstOf(b) - worstOf(a)))[0];
 function select(e, autoplay = true) {
@@ -434,8 +433,7 @@ function select(e, autoplay = true) {
   renderList();
   renderResult();
   const url = new URL(location.href);
-  url.searchParams.set("case", CASE); url.searchParams.set("model", "ac"); url.searchParams.set("fam", fam); url.searchParams.set("assume", assume);
-  if (TAG !== "ac") url.searchParams.set("variant", TAG); else url.searchParams.delete("variant");
+  url.searchParams.set("case", CASE); url.searchParams.set("fam", fam); url.searchParams.set("assume", assume);
   if (e.whatIf) url.searchParams.delete("ev"); else url.searchParams.set("ev", e.id);
   history.replaceState(null, "", url);
   if (autoplay) play(0); else { gv.setReveal(1); drawStep(steps.length - 1, false); }
@@ -455,23 +453,9 @@ const gv = new GridView($("view"), {
       tip.innerHTML = `<b>Bus ${b.id}</b> · ${b.type}<br>|V| ${st.vm[bus].toFixed(4)} pu${b.vlo != null ? `<br>band ${b.vlo.toFixed(3)}–${b.vhi.toFixed(3)}` : "<br>held by its generator"}${b.pd > 0 ? `<br>load ${b.pd} MW` : ""}${mv ? `<br>redispatch ${mwf(mv)}` : ""}`;
     } else {
       const out = shown.out.includes(br), o = elOfBranch(br);
-      tip.innerHTML = `<b>${brName(br)}</b>${D.elements && branchesOf(o).length > 1 ? `<br>section ${elName(o)}` : ""}${out ? " · out of service" : `<br>${st.pf[br].toFixed(1)} MW, ${st.s[br].toFixed(1)} of ${rate[br].toFixed(0)} MVA · ${pct(st.s[br] / rate[br])}`}<br><i>click to take out</i>`;
+      tip.innerHTML = `<b>${brName(br)}</b>${D.elements && branchesOf(o).length > 1 ? `<br>section ${elName(o)}` : ""}${out ? " · out of service" : `<br>${st.pf[br].toFixed(1)} MW, ${st.s[br].toFixed(1)} of ${rate[br].toFixed(0)} MVA · ${pct(st.s[br] / rate[br])}`}`;
     }
     Object.assign(tip.style, { display: "block", left: xy[0] + 14 + "px", top: xy[1] + 10 + "px" });
-  },
-  onPick: (h) => {
-    if (h.branch === undefined) return;
-    const k = elOfBranch(h.branch);
-    if (k < 0 || !stateOf([k])) { toast("No solved AC state for this outage (it islands buses)"); return; }
-    let next = whatIf.includes(k) ? whatIf.filter((x) => x !== k) : [...whatIf, k].slice(-2);
-    if (next.length && !stateOf(next)) {
-      // AC states are solved ahead of time: single outages, the bounding pairs and the witness pairs
-      toast("No solved AC state for this pair: the export holds single outages and the pairs the study names");
-      next = [k];
-    }
-    whatIf = next;
-    if (!whatIf.length) { select(defaultEvent()); return; }
-    select({ id: "whatif", whatIf: whatIf.slice() }, false);
   },
 });
 
@@ -531,16 +515,6 @@ nl = D.branches.length; nb = D.buses.length; rate = D.branches.map((b) => b.rate
 vlo = D.buses.map((b) => b.vlo); vhi = D.buses.map((b) => b.vhi);
 pq = D.buses.flatMap((b, i) => (b.vlo != null ? [i] : []));
 
-// variant switch: the AC runs exported for this case
-const avail = await Promise.all(Object.keys(VARIANTS).map(async (t) => [t, t === TAG || (await fetch(`data/ctg/${CASE}_${t}.json`, { method: "HEAD" })).ok]));
-$("family").insertAdjacentHTML("beforebegin", `<div class="seg small" id="variant" style="margin-bottom:8px">${avail.filter(([, ok]) => ok).map(([t]) => `<button data-v="${t}" class="${t === TAG ? "on" : ""}">${VARIANTS[t]}</button>`).join("")}</div>`);
-for (const b of $("variant").children) b.onclick = () => {
-  if (b.dataset.v === TAG) return;
-  const u = new URL(location.href);
-  u.searchParams.set("variant", b.dataset.v);
-  for (const k of ["fam", "ev", "assume"]) u.searchParams.delete(k);
-  location.href = u;
-};
 
 const modelText = { ac: "polar Newton, generators held at their voltage set points, no reactive limits",
   ac_qlim: "polar Newton with generator reactive limits: a generator at a limit holds its Q and lets its voltage go (switching); only the voltage criteria are screened in this model, so line loading is shown for reference",
@@ -550,13 +524,10 @@ $("shown").innerHTML = `Solved AC power flows (${modelText}) at loading ${D.lam}
 $("dlJson").href = `data/ctg/${CASE}_${TAG}.json`;
 $("sBuses").textContent = nb; $("sCircuits").textContent = nl;
 function lede() {
-const p6 = D.summary.p6, bf = D.summary.brute_force, cr = D.summary.corrective;
-if (assume === "corrective") {
-  $("lede").textContent = `With corrective redispatch after the first outage (AC, ${D.variant}): of ${cr.first_contingencies} first outages of ${D.title}, ${(cr.statuses.secure_no_action ?? 0) + (cr.statuses.secure_redispatch ?? 0)} are proven secure, ${cr.statuses.insecure ?? 0} proven insecure and ${cr.statuses.undecided ?? 0} undecided.${D.summary.p6_corr ? ((pc) => ` Of the ${pc.pairs} P6 pairs that need action, ${pc.outcomes.corrected ?? 0} are corrected by a proven redispatch, ${pc.outcomes.not_secured ?? 0} are not (their first outage is proven insecure) and ${pc.outcomes.undecided ?? 0} are undecided.`)(D.summary.p6_corr) : ""}` + ssoLede(D.summary.sso);
-  return;
-}
-$("lede").textContent = `With no redispatch between the outages, AC screening of ${D.title} (${D.variant}) found ${p6.bounding_set} pairs, out of ${p6.pairs.toLocaleString()}, that set the worst value of every violated ${D.qlim ? "voltage" : "voltage and thermal"} criterion; ${p6.proved_by_direct_test.toLocaleString()} pairs were excluded without a power flow.${bf ? ` Screening plus the remaining solves took ${bf.cpu_screen.toFixed(0)} s of CPU against ${bf.cpu_brute.toFixed(0)} s for Newton on every pair (${bf.speedup}×), with ${bf.unsafe_exclusions} unsafe exclusions.` : ""}${D.summary.breakers ? ((b) => ` Node-breaker events: ${b.p1_valid} P1 zones (${b.layout.multi_branch_elements} take out several branches); ${(b.pair_kinds["extra branch"] ?? 0) + (b.pair_kinds.split ?? 0) + (b.pair_kinds["isolated injection"] ?? 0)} pairs are not the outage of their two zones (${b.pair_kinds.split ?? 0} split a bus, ${b.pair_kinds["isolated injection"] ?? 0} isolate an injection, ${b.pair_kinds["extra branch"] ?? 0} lose an extra branch) and are always solved, never excluded.`)(D.summary.breakers) : ""}`;
-$("lede").textContent += ssoLede(D.summary.sso);
+  const p6 = D.summary.p6, bf = D.summary.brute_force, pc = D.summary.p6_corr;
+  $("lede").textContent = assume === "corrective"
+    ? `With a redispatch allowed after the first outage, ${pc.pairs} pairs need action: ${pc.outcomes.corrected ?? 0} are corrected by a proven redispatch, ${pc.outcomes.not_secured ?? 0} are not, ${pc.outcomes.undecided ?? 0} are undecided.`
+    : `Of ${p6.pairs.toLocaleString()} outage pairs on ${D.title}, ${p6.proved_by_direct_test.toLocaleString()} were proven within limits without a power flow. The rest were solved: ${p6.bounding_set} pairs set the worst case of every limit that is exceeded.${bf ? ` ${bf.speedup}× faster than solving every pair, with ${bf.unsafe_exclusions} unsafe exclusions.` : ""}`;
 }
 gv.setLimits({ loading: { warn: 0.9, viol: 1, max: 1.5 }, vm: { lo: vlo, hi: vhi, warn: 0.01, max: 0.05 } });
 gv.setNetwork({ buses: D.buses.map((b) => ({ ...b, label: String(b.id) })), branches: D.branches, gens: D.gens.map((g) => ({ bus: g.bus })) });

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>N-1-1 contingency screening: live demo (DC and AC)</title>
-<meta name="description" content="Interactive N-1-1 contingency screening on the IEEE 118-bus system: minimum bounding sets with and without corrective redispatch, in the linear (DC) model with generator outages, and certified AC screening with solved AC states.">
+<title>Certified AC N-1-1 contingency screening: live demo</title>
+<meta name="description" content="Certified AC N-1-1 (NERC TPL-001 P6) contingency screening on the IEEE 118-bus system: pairs proven within limits without a power flow, the worst pairs, and which pairs a corrective redispatch fixes.">
 <link rel="stylesheet" href="gridview/gridview.css">
 <style>
   .search { width:100%; background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:7px 10px; color:var(--ink); margin-bottom:6px; }
@@ -41,6 +41,8 @@
   dialog.intro .row span { margin-right:auto; color:var(--mute); font-size:12px; }
   #about { font-size:12px; }
   #table { overflow-x:auto; }
+  /* the simple page: one study, two lists, no extra controls */
+  #schemes, #options, .served, #family, #modes, .fields, .whatif, .twocol, #tabs, #table, #how, #scope, .rlinks { display:none !important; }
   @media (max-width: 640px) {
     nav.top .tag, #schemes { display:none; }
     nav.top { gap:8px; }
@@ -57,8 +59,8 @@
 <div class="page">
   <nav class="top">
     <div class="brand"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 12h4l3-7 4 14 3-7h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <b>N-1-1 bounding sets</b><span class="tag">live demo · IEEE 118-bus · DC and AC</span></div>
-    <div class="gv-navr"><button id="about" class="ghost" title="About this demo">About</button><div class="seg small" id="model" title="Network model"><button data-model="dc" title="Linear (DC) model: branches and generators">DC</button><button data-model="ac" title="AC model: certified screening, solved AC states">AC</button></div><div id="schemes"></div><button id="theme" class="icon" title="Light / dark">◐</button></div>
+      <b>Certified AC N-1-1 screening</b><span class="tag">live demo · IEEE 118-bus</span></div>
+    <div class="gv-navr"><button id="about" class="ghost" title="About this demo">About</button><div id="schemes"></div><button id="theme" class="icon" title="Light / dark">◐</button></div>
   </nav>
 
   <div class="layout">
@@ -71,7 +73,7 @@
       <p class="hint" id="assumeHint"></p>
       <details class="served"><summary>Study options</summary><div class="options" id="options"></div></details>
 
-      <div class="label">EVENTS</div>
+      <div class="label">PAIRS</div>
       <div class="seg" id="family"></div>
       <p class="hint" id="familyHint"></p>
       <input class="search" id="search" placeholder="Filter by bus number, e.g. 89">
@@ -83,10 +85,10 @@
         <label class="field"><span>Speed</span><select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
         <label class="field"><span>Sort</span><select id="sort"><option value="load" selected>worst loading</option><option value="name">bus number</option></select></label>
       </div>
-      <button id="run" class="primary">Replay event</button>
+      <button id="run" class="primary">Replay</button>
       <p class="hint whatif">What-if: click any line on the map to take it out (two at most); click again to restore. <a href="#" id="clearWhatif">Clear</a></p>
       <details class="served"><summary>What is being shown</summary>
-        <p id="shown">The DC model the screening used (p6bound): base flows from the case's dispatch, line outage distribution factors for outages, and power transfer distribution factors for redispatch. Ratings follow the screening's rule, <span id="rule"></span>. Loading is a fraction of the normal rating. Line colours mark limits the way TPL-001 applies them: in the base case the normal rating (amber from 90 %, red past 100 %); after an outage the emergency limit, κ = <span id="kappa"></span> times the normal rating (amber past 100 %, red past κ). The colour-scheme bar at the top switches the colours used within limits. Every bounding pair's certified overload is replayed from the same matrices when the data is exported, and the export stops if any differs. Bus layout is Kamada-Kawai, since the case has no coordinates.</p>
+        <p id="shown"></p>
       </details>
     </section>
 
@@ -131,7 +133,7 @@
     <div class="checks" id="checks"></div>
     <div class="metrics" id="metrics"></div>
     <div class="cost">
-      <div class="label" id="screenLabel">THE SCREEN THAT FOUND IT</div>
+      <div class="label" id="screenLabel">THE STUDY</div>
       <div class="metrics" id="screen"></div>
     </div>
     <div class="twocol">
@@ -146,42 +148,29 @@
       <div><div class="k">03 · verdict</div><b>Certified, then written to .con</b><p>Each event keeps the certificate that set its status, so every exclusion can be checked. Each assumption has its own results, and they are never mixed.</p></div>
     </div>
   </section>
-  <footer id="foot">Companion demo to <i>Minimum Bounding Sets for N-1-1 Branch Contingencies Under Thermal and Voltage Limits in Linear Network Models</i>, <i>N-1-1 Bounding Sets Beyond Branches in Linear Network Models</i> and <i>Certified AC N-1-1 Contingency Screening Using Guaranteed Bounds on the Error of the Linear Prediction</i><span id="paperLink"></span>. Public IEEE test system only. DC: computed in your browser from the exported linear model. AC: solved AC states exported ahead of time; the page runs no power flow.</footer>
+  <footer id="foot">Companion demo to <i>Certified AC N-1-1 Contingency Screening Using Guaranteed Bounds on the Error of the Linear Prediction</i><span id="paperLink"></span>. Public IEEE test system only. The AC states were solved ahead of time; the page runs no power flow.</footer>
 </div>
 <dialog class="intro" id="intro">
-  <h2>N-1-1 contingency screening, without the brute force</h2>
-  <p class="paper">Live demo of the bounding-set method, linear and AC, on the IEEE 118-bus system.</p>
-  <p>NERC TPL-001 category P6 asks what happens when two elements are lost one after the other. Instead of solving every pair, the method bounds what any pair could do to each limit and searches only until the worst case is proven. A small <b>bounding set</b> of pairs sets every worst-case value, and every other pair is excluded with a certificate.</p>
+  <h2>Which outage pairs do you need to study in AC?</h2>
+  <p class="paper">Live demo of certified AC N-1-1 screening on the IEEE 118-bus system.</p>
+  <p>NERC TPL-001 category P6 asks what happens when two elements are lost one after the other. For each pair, a cheap linear prediction comes with a proven error bound. When the bound keeps every voltage and line flow within limits, the pair is excluded with a proof. Every other pair is solved, so the answer is the one solving every pair would give.</p>
   <ol>
-    <li><b>DC / AC</b> (top bar): the linear model, with pairs of lines, transformers and generators (26,491 pairs), or the AC model, where a screening test proves most pairs safe without a power flow and the rest are solved.</li>
-    <li><b>P6 assumption</b>: <i>No redispatch</i> (outages back to back) or <i>Corrective redispatch</i> (generators move after the first outage). Planners differ, so the two are separate results.</li>
-    <li><b>Events</b>: pick a bounding pair, a first outage or a single contingency and watch it replay on the map. In AC, the variant bar switches between fixed generator voltages, reactive limits, breaker-to-breaker sections and a node-breaker layout.</li>
+    <li><b>No redispatch</b>: the outages back to back. The list holds the pairs that set the worst case of each limit that is exceeded.</li>
+    <li><b>Corrective redispatch</b>: generators may move after the first outage. The list holds the pairs that need action, and shows whether a proven redispatch fixes them.</li>
   </ol>
-  <p>DC flows are computed in your browser. AC states were solved ahead of time and are replayed as they are.</p>
+  <p>Pick a pair and watch it replay on the map. The states were solved ahead of time.</p>
   <div class="row"><span>Drag to orbit · scroll or pinch to zoom</span><button class="primary" id="introGo">Explore</button></div>
 </dialog>
 <script type="module">
   const PAPER_URL = ""; // set to the paper's public link (arXiv/DOI) when available
   if (PAPER_URL) document.getElementById("paperLink").innerHTML = ` (<a href="${PAPER_URL}">paper</a>)`;
   const intro = document.getElementById("intro");
-  const seen = new URLSearchParams(location.search).has("ev") || localStorage.getItem("p6demo.full.intro") === "1";
+  const seen = new URLSearchParams(location.search).has("ev") || localStorage.getItem("p6demo.ac.intro") === "1";
   document.getElementById("introGo").onclick = () => intro.close();
-  intro.addEventListener("close", () => localStorage.setItem("p6demo.full.intro", "1"));
+  intro.addEventListener("close", () => localStorage.setItem("p6demo.ac.intro", "1"));
   document.getElementById("about").onclick = () => intro.showModal();
   if (!seen) intro.showModal();
-  // DC (ctg.js) or AC (ctg_ac.js), chosen by ?model=; the switch reloads with the other one
-  const model = new URLSearchParams(location.search).get("model") === "ac" ? "ac" : "dc";
-  for (const b of document.getElementById("model").children) {
-    b.classList.toggle("on", b.dataset.model === model);
-    b.onclick = () => {
-      if (b.dataset.model === model) return;
-      const u = new URL(location.href);
-      u.searchParams.set("model", b.dataset.model);
-      for (const k of ["fam", "ev", "assume", "variant"]) u.searchParams.delete(k);
-      location.href = u;
-    };
-  }
-  import(model === "ac" ? "./ctg_ac.js" : "./ctg.js");
+  import("./ctg_ac.js");
 </script>
 </body>
 </html>
